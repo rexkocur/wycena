@@ -1,0 +1,36 @@
+<main>
+  <header>
+    <div><p class="eyebrow">RCN + Otodom</p><h1>Wycena <span>{{ cityName() }}</span></h1><p>Panel analizy cen transakcyjnych i ofertowych.</p></div>
+    <label>Powierzchnia m²<input type="number" [ngModel]="powierzchnia()" (ngModelChange)="powierzchnia.set($event)" min="1"></label>
+  </header>
+  <section class="city-picker"><label>Miasto<input [ngModel]="frazaMiasta()" (ngModelChange)="frazaMiasta.set($event)" (keyup.enter)="szukajMiasta()" placeholder="Wpisz nazwę miasta"></label><button (click)="szukajMiasta()">Szukaj miasta</button></section>
+  @if (miasta().length) { <section class="cities">@for (miasto of miasta(); track miasto.bbox) { <button (click)="wybierzMiasto(miasto)">{{ miasto.nazwa }}</button> }</section> }
+  @if (wybraneMiasto(); as miasto) { <section class="map-panel"><div><strong>Wybrany obszar</strong><p>{{ miasto.nazwa }}</p><small>BBOX: {{ miasto.bbox }}</small></div><iframe title="Mapa OpenStreetMap wybranego obszaru" [src]="mapaUrl() | safeUrl"></iframe></section> }
+  <section class="actions"><button (click)="rcn()" [disabled]="!wybraneMiasto()">Analizuj RCN: {{ cityName() }}</button><label class="upload">Analizuj CSV ASK<input type="file" accept=".csv" (change)="ask($event)"></label><label class="upload html">Parsuj HTML Otodom<input type="file" accept=".html,.htm" (change)="otodom($event)"></label></section>
+  @if (ladowanie()) { <p class="state">Trwa analiza danych...</p> }
+  @if (blad()) { <p class="error">{{ blad() }}</p> }
+  @if (analiza(); as result) {
+    @if (zrodlo() === 'rcn') { <section class="filters"><div><strong>Rodzaj</strong>@for (rodzaj of rodzaje(); track rodzaj) { <label class="check"><input type="checkbox" [checked]="wybraneRodzaje().includes(rodzaj)" (change)="toggleRodzaj(rodzaj)">{{ rodzaj }}</label> }</div><div><strong>Sposób użytkowania</strong>@for (sposob of sposoby(); track sposob) { <label class="check"><input type="checkbox" [checked]="wybraneSposoby().includes(sposob)" (change)="toggleSposob(sposob)">{{ sposob }}</label> }</div><div class="percentiles"><strong>Odfiltrowanie percentyli</strong><label>Dolny: {{ percentylDolny() }}%<input type="range" min="0" max="30" [ngModel]="percentylDolny()" (ngModelChange)="percentylDolny.set($event)"></label><label>Górny: {{ percentylGorny() }}%<input type="range" min="0" max="30" [ngModel]="percentylGorny()" (ngModelChange)="percentylGorny.set($event)"></label></div></section> }
+    <section class="metrics">
+      <article class="featured"><strong>{{ money(statystyki().estymacjaMediana) }} zł</strong>estymacja medianą</article>
+      <article><strong>{{ money(statystyki().estymacjaSrednia) }} zł</strong>estymacja średnią</article>
+      <article><strong>{{ money(statystyki().mediana) }} zł/m²</strong>mediana</article>
+      <article><strong>{{ money(statystyki().srednia) }} zł/m²</strong>średnia</article>
+      <article><strong>{{ statystyki().liczbaPoFiltracji }} z {{ result.liczbaZrodlowa }}</strong>rekordów po filtracji</article>
+      <article><strong>{{ money(statystyki().minimum) }}-{{ money(statystyki().maksimum) }}</strong>zakres zł/m²</article>
+    </section>
+    <section class="table-wrap"><table mat-table [dataSource]="dataSource" matSort matSortActive="cenaZaM2" matSortDirection="asc">
+      <ng-container matColumnDef="data"><th mat-header-cell *matHeaderCellDef mat-sort-header>Data</th><td mat-cell *matCellDef="let oferta">{{ oferta.data }}</td></ng-container>
+      <ng-container matColumnDef="numerDzialki"><th mat-header-cell *matHeaderCellDef mat-sort-header>Nr działki</th><td mat-cell *matCellDef="let oferta">{{ oferta.numerDzialki }}</td></ng-container>
+      <ng-container matColumnDef="rodzaj"><th mat-header-cell *matHeaderCellDef mat-sort-header>Rodzaj</th><td mat-cell *matCellDef="let oferta">{{ oferta.rodzaj }}</td></ng-container>
+      <ng-container matColumnDef="sposobUzytkowania"><th mat-header-cell *matHeaderCellDef mat-sort-header>Sposób użytkowania</th><td mat-cell *matCellDef="let oferta">{{ oferta.sposobUzytkowania }}</td></ng-container>
+      <ng-container matColumnDef="tytul"><th mat-header-cell *matHeaderCellDef mat-sort-header>Tytuł</th><td mat-cell *matCellDef="let oferta">@if (oferta.url) { <a [href]="oferta.url" target="_blank">{{ oferta.tytul }}</a> } @else { {{ oferta.tytul }} }</td></ng-container>
+      <ng-container matColumnDef="adres"><th mat-header-cell *matHeaderCellDef mat-sort-header>Adres</th><td mat-cell *matCellDef="let oferta">{{ oferta.adres }}</td></ng-container>
+      <ng-container matColumnDef="cena"><th mat-header-cell *matHeaderCellDef mat-sort-header>Cena zł</th><td mat-cell *matCellDef="let oferta">{{ money(oferta.cena) }}</td></ng-container>
+      <ng-container matColumnDef="cenaZaM2"><th mat-header-cell *matHeaderCellDef mat-sort-header>Cena zł/m²</th><td mat-cell *matCellDef="let oferta">{{ money(oferta.cenaZaM2) }}</td></ng-container>
+      <ng-container matColumnDef="powierzchnia"><th mat-header-cell *matHeaderCellDef mat-sort-header>Pow. m²</th><td mat-cell *matCellDef="let oferta">{{ money(oferta.powierzchnia) }}</td></ng-container>
+      <ng-container matColumnDef="link"><th mat-header-cell *matHeaderCellDef>Link</th><td mat-cell *matCellDef="let oferta">@if (oferta.url) { <a [href]="oferta.url" target="_blank" rel="noreferrer">Otwórz</a> } @else { — }</td></ng-container>
+      <tr mat-header-row *matHeaderRowDef="displayedColumns()"></tr><tr mat-row *matRowDef="let row; columns: displayedColumns()"></tr>
+    </table></section>
+  } @else { <p class="state">Wybierz źródło danych, aby utworzyć raport.</p> }
+</main>

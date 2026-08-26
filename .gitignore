@@ -1,0 +1,18 @@
+# Proof-of-concept files
+/poc/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Angular / Node frontend
+/frontend/node_modules/
+/frontend/dist/
+.angular/
+
+# Spring Boot / Maven backend
+/backend/target/
+
+# Local runtime certificates and truststores
+/backend/.runtime/
