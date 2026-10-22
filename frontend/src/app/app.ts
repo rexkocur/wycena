@@ -5,7 +5,7 @@ import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { SafeUrlPipe } from './safe-url.pipe';
 
-interface Oferta { tytul: string; adres: string; cena: number; cenaZaM2: number; powierzchnia: number; url: string; data: string; numerDzialki: string; rodzaj: string; sposobUzytkowania: string; }
+interface Oferta { tytul: string; adres: string; cena: number; cenaZaM2: number; powierzchnia: number; url: string; data: string; numerDzialki: string; rodzaj: string; sposobUzytkowania: string; idDzialki: string; }
 interface Analiza { liczbaZrodlowa: number; liczbaPoFiltracji: number; minimum: number; maksimum: number; srednia: number; mediana: number; estymacjaSrednia: number; estymacjaMediana: number; oferty: Oferta[]; }
 interface Miasto { nazwa: string; bbox: string; }
 interface Statystyki { liczbaPoFiltracji: number; minimum: number; maksimum: number; srednia: number; mediana: number; estymacjaSrednia: number; estymacjaMediana: number; }
@@ -18,6 +18,8 @@ interface Statystyki { liczbaPoFiltracji: number; minimum: number; maksimum: num
 })
 export class App {
   readonly powierzchnia = signal(875); readonly analiza = signal<Analiza | null>(null); readonly blad = signal(''); readonly ladowanie = signal(false); readonly frazaMiasta = signal(''); readonly miasta = signal<Miasto[]>([]); readonly wybraneMiasto = signal<Miasto | null>(null);
+  readonly frazaOtodom = signal('');
+  readonly fotoPopup = signal(false);
   readonly zrodlo = signal<'rcn' | 'ask' | 'otodom'>('ask');
   readonly mapaUrl = computed(() => {
     const bbox = this.wybraneMiasto()?.bbox.split(',');
@@ -56,12 +58,18 @@ export class App {
   rcn(): void { const miasto = this.wybraneMiasto(); if (!miasto) { this.blad.set('Najpierw wyszukaj i wybierz miasto.'); return; } this.ladowanie.set(true); const bbox = encodeURIComponent(miasto.bbox); this.http.get<Analiza>(`/api/rcn/analyze?powierzchnia=${this.powierzchnia()}&bbox=${bbox}`).subscribe({ next: value => this.ustawAnalize(value, 'rcn'), error: error => this.fail(error) }); }
   ask(event: Event): void { const file = (event.target as HTMLInputElement).files?.[0]; if (!file) return; const body = new FormData(); body.append('file', file); this.ladowanie.set(true); this.http.post<Analiza>(`/api/ask/analyze?powierzchnia=${this.powierzchnia()}`, body).subscribe({ next: value => this.ustawAnalize(value, 'ask'), error: error => this.fail(error) }); }
   otodom(event: Event): void { const file = (event.target as HTMLInputElement).files?.[0]; if (!file) return; const body = new FormData(); body.append('file', file); this.ladowanie.set(true); this.http.post<Oferta[]>('/api/otodom/parse', body).subscribe({ next: value => this.ustawAnalize({ liczbaZrodlowa: value.length, liczbaPoFiltracji: value.length, minimum: 0, maksimum: 0, srednia: 0, mediana: 0, estymacjaSrednia: 0, estymacjaMediana: 0, oferty: value }, 'otodom'), error: error => this.fail(error) }); }
+  otodomUrl(): void { const url = this.frazaOtodom().trim(); if (!url) return; this.ladowanie.set(true); this.http.post<Oferta[]>('/api/otodom/parse-url', null, { params: { url } }).subscribe({ next: value => this.ustawAnalize({ liczbaZrodlowa: value.length, liczbaPoFiltracji: value.length, minimum: 0, maksimum: 0, srednia: 0, mediana: 0, estymacjaSrednia: 0, estymacjaMediana: 0, oferty: value }, 'otodom'), error: error => this.fail(error) }); }
   cityName(): string { return this.wybraneMiasto()?.nazwa.split(',')[0] ?? 'miasto'; }
   private ustawAnalize(wynik: Analiza, zrodlo: 'rcn' | 'ask' | 'otodom'): void { this.zrodlo.set(zrodlo); this.wybraneRodzaje.set([]); this.wybraneSposoby.set([]); this.percentylDolny.set(0); this.percentylGorny.set(0); this.analiza.set(wynik); this.blad.set(''); this.ladowanie.set(false); }
   private resetujAnalize(): void { this.analiza.set(null); this.dataSource.data = []; }
   toggleRodzaj(rodzaj: string): void { this.wybraneRodzaje.update(values => values.includes(rodzaj) ? values.filter(value => value !== rodzaj) : [...values, rodzaj]); }
   toggleSposob(sposob: string): void { this.wybraneSposoby.update(values => values.includes(sposob) ? values.filter(value => value !== sposob) : [...values, sposob]); }
   private quantile(values: number[], position: number): number { if (!values.length) return 0; const index = (values.length - 1) * position, low = Math.floor(index), high = Math.ceil(index); return values[low] + (values[high] - values[low]) * (index - low); }
-  private fail(error: any): void { this.blad.set(error.error?.message ?? 'Nie udało się wykonać analizy.'); this.ladowanie.set(false); }
+  drukujPdf(): void { window.print(); }
+  private fail(error: any): void {
+    const details = error.error?.message ?? error.error?.error ?? error.message ?? 'Nie udało się wykonać analizy.';
+    this.blad.set(error.status ? `Błąd ${error.status}: ${details}` : details);
+    this.ladowanie.set(false);
+  }
   money(value: number): string { return new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value); }
 }

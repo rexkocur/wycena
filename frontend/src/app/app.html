@@ -1,12 +1,17 @@
 <main>
   <header>
     <div><p class="eyebrow">RCN + Otodom</p><h1>Wycena <span>{{ cityName() }}</span></h1><p>Panel analizy cen transakcyjnych i ofertowych.</p></div>
+    <img src="dynoski.png" alt="Janusz Dynoski" class="header-photo" (click)="fotoPopup.set(true)">
     <label>Powierzchnia m²<input type="number" [ngModel]="powierzchnia()" (ngModelChange)="powierzchnia.set($event)" min="1"></label>
   </header>
+  @if (fotoPopup()) {
+    <div class="foto-overlay" (click)="fotoPopup.set(false)"><img src="dynoski.png" alt="Janusz Dynoski"></div>
+  }
   <section class="city-picker"><label>Miasto<input [ngModel]="frazaMiasta()" (ngModelChange)="frazaMiasta.set($event)" (keyup.enter)="szukajMiasta()" placeholder="Wpisz nazwę miasta"></label><button (click)="szukajMiasta()">Szukaj miasta</button></section>
   @if (miasta().length) { <section class="cities">@for (miasto of miasta(); track miasto.bbox) { <button (click)="wybierzMiasto(miasto)">{{ miasto.nazwa }}</button> }</section> }
   @if (wybraneMiasto(); as miasto) { <section class="map-panel"><div><strong>Wybrany obszar</strong><p>{{ miasto.nazwa }}</p><small>BBOX: {{ miasto.bbox }}</small></div><iframe title="Mapa OpenStreetMap wybranego obszaru" [src]="mapaUrl() | safeUrl"></iframe></section> }
   <section class="actions"><button (click)="rcn()" [disabled]="!wybraneMiasto()">Analizuj RCN: {{ cityName() }}</button><label class="upload">Analizuj CSV ASK<input type="file" accept=".csv" (change)="ask($event)"></label><label class="upload html">Parsuj HTML Otodom<input type="file" accept=".html,.htm" (change)="otodom($event)"></label></section>
+  <section class="url-picker"><label>URL wyników Otodom<input [ngModel]="frazaOtodom()" (ngModelChange)="frazaOtodom.set($event)" placeholder="https://www.otodom.pl/pl/wyniki/sprzedaz/dom/..." /></label><button (click)="otodomUrl()">Analizuj URL</button></section>
   @if (ladowanie()) { <p class="state">Trwa analiza danych...</p> }
   @if (blad()) { <p class="error">{{ blad() }}</p> }
   @if (analiza(); as result) {
@@ -19,9 +24,10 @@
       <article><strong>{{ statystyki().liczbaPoFiltracji }} z {{ result.liczbaZrodlowa }}</strong>rekordów po filtracji</article>
       <article><strong>{{ money(statystyki().minimum) }}-{{ money(statystyki().maksimum) }}</strong>zakres zł/m²</article>
     </section>
+    <div class="report-actions"><button class="pdf-button" type="button" (click)="drukujPdf()" aria-label="Zapisz raport jako PDF"><span class="pdf-icon" aria-hidden="true">PDF</span>Zapisz jako PDF</button></div>
     <section class="table-wrap"><table mat-table [dataSource]="dataSource" matSort matSortActive="cenaZaM2" matSortDirection="asc">
       <ng-container matColumnDef="data"><th mat-header-cell *matHeaderCellDef mat-sort-header>Data</th><td mat-cell *matCellDef="let oferta">{{ oferta.data }}</td></ng-container>
-      <ng-container matColumnDef="numerDzialki"><th mat-header-cell *matHeaderCellDef mat-sort-header>Nr działki</th><td mat-cell *matCellDef="let oferta">{{ oferta.numerDzialki }}</td></ng-container>
+      <ng-container matColumnDef="numerDzialki"><th mat-header-cell *matHeaderCellDef mat-sort-header>Nr działki</th><td mat-cell *matCellDef="let oferta">@if (oferta.idDzialki) { <a [href]="'https://mapy.geoportal.gov.pl/imap/?identifyParcel=' + oferta.idDzialki" target="_blank" rel="noreferrer">{{ oferta.numerDzialki }}</a> } @else { {{ oferta.numerDzialki }} }</td></ng-container>
       <ng-container matColumnDef="rodzaj"><th mat-header-cell *matHeaderCellDef mat-sort-header>Rodzaj</th><td mat-cell *matCellDef="let oferta">{{ oferta.rodzaj }}</td></ng-container>
       <ng-container matColumnDef="sposobUzytkowania"><th mat-header-cell *matHeaderCellDef mat-sort-header>Sposób użytkowania</th><td mat-cell *matCellDef="let oferta">{{ oferta.sposobUzytkowania }}</td></ng-container>
       <ng-container matColumnDef="tytul"><th mat-header-cell *matHeaderCellDef mat-sort-header>Tytuł</th><td mat-cell *matCellDef="let oferta">@if (oferta.url) { <a [href]="oferta.url" target="_blank">{{ oferta.tytul }}</a> } @else { {{ oferta.tytul }} }</td></ng-container>

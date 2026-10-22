@@ -60,6 +60,25 @@ public class AnalizaService {
         return wynik;
     }
 
+    public List<Oferta> parsujOtomdomUrl(String adres) throws IOException {
+        java.net.URI uri;
+        try { uri = java.net.URI.create(adres); } catch (IllegalArgumentException exception) { throw new IOException("Nieprawidłowy adres URL Otodom.", exception); }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || !"www.otodom.pl".equalsIgnoreCase(uri.getHost()) || !uri.getPath().startsWith("/pl/wyniki/sprzedaz/dom/")) {
+            throw new IOException("Dozwolone są wyłącznie adresy https://www.otodom.pl/pl/wyniki/sprzedaz/dom/...");
+        }
+        var document = Jsoup.connect(uri.toString()).userAgent("Mozilla/5.0 (compatible; WycenaWisla/1.0)").timeout(60_000).get();
+        List<Oferta> wynik = new ArrayList<>();
+        for (Element article : document.select("article")) {
+            if (article.parents().stream().anyMatch(parent -> parent.attr("style").toLowerCase().contains("display: none"))) continue;
+            Element link = article.selectFirst("a[data-cy=listing-item-link]"), title = article.selectFirst("[data-cy=listing-item-title]"), address = article.selectFirst("[data-cy=advert-card-address]"), price = article.selectFirst("[data-cy=listing-item-price]");
+            if (link == null || title == null || address == null || price == null) continue;
+            String total = price.select("span").eachText().stream().filter(value -> !value.contains("zł/m²")).findFirst().orElse(""), unit = price.select("span").eachText().stream().filter(value -> value.contains("zł/m²")).findFirst().orElse(""), area = article.select("dd").eachText().stream().filter(value -> value.contains("m²")).findFirst().orElse("");
+            double cena = liczba(total), cenaM2 = liczba(unit), powierzchnia = liczba(area);
+            if (cena > 0 && cenaM2 > 0 && powierzchnia > 0) wynik.add(new Oferta(title.text(), address.text(), cena, cenaM2, powierzchnia, link.absUrl("href")));
+        }
+        return wynik;
+    }
+
     public List<Oferta> wczytajCsv(MultipartFile plik) throws IOException {
         List<Oferta> wynik = new ArrayList<>();
         List<String> rows = new String(plik.getBytes()).replaceFirst("^\\uFEFF", "").lines().toList();
@@ -92,22 +111,30 @@ public class AnalizaService {
         List<Oferta> oferty = new ArrayList<>();
         for (int index = 0; index < nodes.getLength(); index++) {
             var dzialka = (org.w3c.dom.Element) nodes.item(index);
-            String rodzaj = xml(dzialka, "nier_rodzaj");
+            String rodzaj = xml(dzialka, "NIER_RODZAJ");
             if (!rodzaj.contains("nieruchomoscGruntowa")) continue;
-            double pow = liczba(xml(dzialka, "dzi_pow_ewid"));
-            if (pow == 0) pow = liczba(xml(dzialka, "nier_pow_gruntu"));
-            double cena = liczba(xml(dzialka, "dzi_cena_brutto"));
-            if (cena == 0) cena = liczba(xml(dzialka, "nier_cena_brutto"));
+            double pow = liczba(xml(dzialka, "DZI_POW_EWID"));
+            if (pow == 0) pow = liczba(xml(dzialka, "NIER_POW_GRUNTU"));
+            double cena = liczba(xml(dzialka, "DZI_CENA_BRUTTO"));
+            if (cena == 0) cena = liczba(xml(dzialka, "TRAN_CENA_BRUTTO"));
+            if (cena == 0) cena = liczba(xml(dzialka, "NIER_CENA_BRUTTO"));
             double powM2 = pow < 20 ? pow * 10_000 : pow;
             if (cena > 0 && powM2 >= 10) {
                 String rodzajTabeli = rodzaj.contains("Niezabudowana") ? "niezabudowana" : "zabudowana";
-                String data = xml(dzialka, "dok_data");
-                oferty.add(new Oferta("Działka RCN", xml(dzialka, "dzi_adres"), cena, cena / powM2, powM2, "",
+                String data = xmlData(dzialka, "DOK_DATA");
+                oferty.add(new Oferta("Działka RCN", xml(dzialka, "DZI_ADRES"), cena, cena / powM2, powM2, "",
                         data.length() >= 10 ? data.substring(0, 10) : data,
-                        xml(dzialka, "dzi_nr_dzialki"), rodzajTabeli, xml(dzialka, "dzi_sposob_uzyt")));
+                        xml(dzialka, "DZI_NR_DZIALKI"), rodzajTabeli, xml(dzialka, "DZI_SPOSOB_UZYT"),
+                        xml(dzialka, "DZI_ID_DZIALKI")));
             }
         }
-        return analizuj(oferty, powierzchnia);
+        List<Oferta> deduplikowane = new ArrayList<>(oferty.stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        Oferta::numerDzialki,
+                        o -> o,
+                        (a, b) -> a.data().compareTo(b.data()) >= 0 ? a : b))
+                .values());
+        return analizuj(deduplikowane, powierzchnia);
     }
 
     private List<Oferta> filtrujIqr(List<Oferta> oferty) {
@@ -123,6 +150,14 @@ public class AnalizaService {
         if (nodes.getLength() > 0) return nodes.item(0).getTextContent().trim();
         var plain = element.getElementsByTagName(field);
         return plain.getLength() == 0 ? "" : plain.item(0).getTextContent().trim();
+    }
+    private String xmlData(org.w3c.dom.Element element, String field) {
+        var nodes = element.getElementsByTagNameNS("http://mapserver.gis.umn.edu/mapserver", field);
+        if (nodes.getLength() == 0) return "";
+        var timePos = ((org.w3c.dom.Element) nodes.item(0))
+                .getElementsByTagNameNS("http://www.opengis.net/gml/3.2", "timePosition");
+        if (timePos.getLength() > 0) return timePos.item(0).getTextContent().trim();
+        return nodes.item(0).getTextContent().trim();
     }
     private double liczba(String raw) { try { String value = raw.replace("\u00a0", "").replace(" ", ""); if (value.contains(",") && value.contains(".")) value = value.replace(".", "").replace(",", "."); else value = value.replace(",", "."); return Double.parseDouble(value.replaceAll("[^0-9.-]", "")); } catch (Exception ignored) { return 0; } }
     private List<String> csv(String line) { List<String> fields = new ArrayList<>(); StringBuilder current = new StringBuilder(); boolean quoted = false; for (int i = 0; i < line.length(); i++) { char c = line.charAt(i); if (c == '"') quoted = !quoted; else if (c == ',' && !quoted) { fields.add(current.toString()); current.setLength(0); } else current.append(c); } fields.add(current.toString()); return fields; }
